@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">AA Audio Switch</string>
+    <string name="module_description">Android 14 / USB Android Auto：限制媒體 loopback，保留導航及語音路由。</string>
+    <string-array name="xposed_scope"><item>com.google.android.projection.gearhead</item></string-array>
+</resources>

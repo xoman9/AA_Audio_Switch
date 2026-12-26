@@ -1,0 +1,20 @@
+AA Audio Switch v1.1.0 - direct SDK build
+MixRules: 9 PASS
+OutputMode: 12 PASS
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): false
+Verified using v3 scheme (APK Signature Scheme v3): true
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+Signer #1 certificate DN: CN=AA Audio Switch
+Signer #1 certificate SHA-256 digest: 1287a4e10ac6648456d53a150c28aaca6e8f895f2b29dcfa02032005e0a9f499
+Signer #1 certificate SHA-1 digest: 1ffdff8bc53f39e92fac392529e3ad111276164f
+Signer #1 certificate MD5 digest: 715b9222c2626620daf407e4522b1a68
+Signer #1 key algorithm: RSA
+Signer #1 key size (bits): 3072
+Signer #1 public key SHA-256 digest: 82a95cf224fa89da8a6e93f1d3a523dc82e9e8a5e86240575d1ad197b4985dbe
+Signer #1 public key SHA-1 digest: 1798a7a9c8e2ca3382b8aac4aed254eab3a06966
+Signer #1 public key MD5 digest: 230c2eb3799b355cb159a9bc91138e41

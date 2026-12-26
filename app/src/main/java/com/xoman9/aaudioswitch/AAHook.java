@@ -1,0 +1,172 @@
+package com.xoman9.aaudioswitch;
+
+import android.app.AndroidAppHelper;
+import android.app.Application;
+import android.content.Context;
+import android.content.pm.PackageInfo;
+import android.media.AudioAttributes;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
+import android.os.Build;
+import android.os.Process;
+import android.util.Log;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.WeakHashMap;
+import de.robv.android.xposed.IXposedHookLoadPackage;
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.XSharedPreferences;
+import de.robv.android.xposed.XposedHelpers;
+import de.robv.android.xposed.callbacks.XC_LoadPackage;
+
+public final class AAHook implements IXposedHookLoadPackage {
+    private static final String TARGET = "com.google.android.projection.gearhead";
+    private static final String VERSION = "17.9.664074-release";
+    private static final String TAG = "AAAudioSwitch";
+    private static final String EXTRA = "com.xoman9.aaudioswitch.change";
+    // Weak keys: do not keep a session alive after Gearhead discards it.
+    private final WeakHashMap<Object, Change> previous = new WeakHashMap<>();
+
+    private static void log(String s) {
+        Log.i(TAG, s);
+        XposedBridge.log(TAG + ": " + s);
+    }
+
+    @Override public void handleLoadPackage(XC_LoadPackage.LoadPackageParam p) {
+        if (!TARGET.equals(p.packageName) || Build.VERSION.SDK_INT != 34) return;
+        try {
+            Class<?> policy = XposedHelpers.findClass("android.media.audiopolicy.AudioPolicy", null);
+            XposedHelpers.findAndHookMethod(AudioManager.class, "registerAudioPolicyStatic",
+                    policy, new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam param) {
+                    try { prepare(param); }
+                    catch (Throwable e) { log("FAIL_OPEN inspect: " + e); }
+                }
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    Change c = (Change) param.getObjectExtra(EXTRA);
+                    if (c == null) return;
+                    if (param.hasThrowable() || !(param.getResult() instanceof Integer)
+                            || ((Integer) param.getResult()) != 0) {
+                        c.undo();
+                        synchronized (previous) { previous.remove(param.args[0]); }
+                        log("REGISTER_FAILED restored local criteria");
+                    } else {
+                        log("REGISTER_OK MEDIA/GAME UID gate=" + Process.myUid());
+                    }
+                }
+            });
+            log("HOOK_READY process=" + p.processName);
+        } catch (Throwable e) { log("FAIL_OPEN hook unavailable: " + e); }
+    }
+
+    private void prepare(XC_MethodHook.MethodHookParam param) throws Throwable {
+        Object policy = param.args[0];
+        if (policy == null) return;
+        Application app = AndroidAppHelper.currentApplication();
+        if (app == null || !TARGET.equals(app.getPackageName())) {
+            log("SKIP no Gearhead Application"); return;
+        }
+        PackageInfo pi = app.getPackageManager().getPackageInfo(TARGET, 0);
+        if (!VERSION.equals(pi.versionName)) {
+            log("SKIP unsupported Gearhead version=" + pi.versionName); return;
+        }
+        // A repeated registration of the same object must not retain a stale gate.
+        synchronized (previous) {
+            Change old = previous.remove(policy);
+            if (old != null) old.undo();
+        }
+        // Read the module's LSPosed-provided, read-only preference file each time
+        // a new policy is registered. No credentials or device identifiers are stored.
+        String mode = null;
+        try {
+            XSharedPreferences prefs = new XSharedPreferences("com.xoman9.aaudioswitch", OutputMode.PREFS);
+            prefs.reload();
+            mode = prefs.getString(OutputMode.KEY, null);
+        } catch (Throwable e) {
+            log("PREFS_UNAVAILABLE original AA routing: " + e);
+        }
+        AudioManager am = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
+        boolean a2dp = false, speaker = false, other = false;
+        if (am != null) {
+            for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+                int t = d.getType();
+                if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) a2dp = true;
+                else if (t == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER || t == 24) speaker = true;
+                // 24: safe built-in speaker. Ignore earpiece, telephony and AA
+                // remote submix; all other devices conservatively block speaker mode.
+                else if (t != AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                        && t != AudioDeviceInfo.TYPE_TELEPHONY && t != 25) other = true;
+            }
+        }
+        log("MODE=" + mode + " a2dp=" + a2dp + " speaker=" + speaker + " external=" + other);
+        if (!OutputMode.shouldGate(mode,a2dp,speaker,other)) {
+            log("SKIP " + OutputMode.reason(mode,a2dp,speaker,other)); return;
+        }
+        Object config = XposedHelpers.callMethod(policy, "getConfig");
+        List<?> mixes = (List<?>) XposedHelpers.callMethod(config, "getMixes");
+        if (mixes.size() != 2) { log("SKIP mix count=" + mixes.size()); return; }
+
+        List<Object> media = null;
+        int mediaCount = 0, navCount = 0;
+        for (Object mix : mixes) {
+            int flags = (Integer) XposedHelpers.callMethod(mix, "getRouteFlags");
+            int type = (Integer) XposedHelpers.callMethod(mix, "getMixType");
+            Object rule = XposedHelpers.callMethod(mix, "getRule");
+            @SuppressWarnings("unchecked")
+            List<Object> criteria = (List<Object>) XposedHelpers.callMethod(rule, "getCriteria");
+            List<Integer> rules = new ArrayList<>(), usages = new ArrayList<>();
+            for (Object item : criteria) {
+                int code = (Integer) XposedHelpers.callMethod(item, "getRule");
+                AudioAttributes attr = (AudioAttributes) XposedHelpers.callMethod(item, "getAudioAttributes");
+                rules.add(code);
+                usages.add(attr == null ? -1 : attr.getUsage());
+            }
+            int kind = MixRules.classify(flags, type, rules, usages);
+            log("MIX flags=" + flags + " type=" + type + " rules=" + rules + " usages=" + usages);
+            if (kind == MixRules.MEDIA) { mediaCount++; media = criteria; }
+            if (kind == MixRules.NAV) navCount++;
+        }
+        if (mediaCount != 1 || navCount != 1 || media == null) {
+            log("SKIP policy signature differs"); return;
+        }
+        // Build a valid framework criterion rather than forge a private class constructor.
+        Class<?> builderClass = XposedHelpers.findClass(
+                "android.media.audiopolicy.AudioMixingRule$Builder", null);
+        Object builder = XposedHelpers.newInstance(builderClass);
+        XposedHelpers.callMethod(builder, "addMixRule", 4, Integer.valueOf(Process.myUid()));
+        Object gateRule = XposedHelpers.callMethod(builder, "build");
+        List<?> gate = (List<?>) XposedHelpers.callMethod(gateRule, "getCriteria");
+        if (gate.size() != 1 || (Integer) XposedHelpers.callMethod(gate.get(0), "getRule") != 4
+                || (Integer) XposedHelpers.callMethod(gate.get(0), "getIntProp") != Process.myUid()) {
+            log("SKIP invalid UID criterion"); return;
+        }
+        Change change = new Change(media, gate.get(0));
+        // Store rollback information before mutation; never modify another mix.
+        param.setObjectExtra(EXTRA, change);
+        synchronized (previous) { previous.put(policy, change); }
+        try {
+            media.add(change.criterion);
+            log("PATCH MEDIA/GAME loopback now requires Gearhead UID=" + Process.myUid());
+        } catch (Throwable e) {
+            change.undo();
+            synchronized (previous) { previous.remove(policy); }
+            param.setObjectExtra(EXTRA, null);
+            throw e;
+        }
+    }
+
+    private static final class Change {
+        final List<Object> criteria;
+        final Object criterion;
+        Change(List<Object> criteria, Object criterion) {
+            this.criteria = criteria; this.criterion = criterion;
+        }
+        void undo() {
+            // Match by identity so an unrelated equal rule is never removed.
+            for (int i = criteria.size() - 1; i >= 0; i--)
+                if (criteria.get(i) == criterion) { criteria.remove(i); break; }
+        }
+    }
+}
