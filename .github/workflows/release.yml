@@ -1,4 +1,4 @@
-name: Build and release v1.1.0
+name: Build and release v1.2.0
 on:
   push:
     branches: [main]
@@ -25,26 +25,28 @@ jobs:
       - name: Compile and run pure Java tests
         run: |
           mkdir -p /tmp/aa-tests
-          javac -d /tmp/aa-tests app/src/main/java/com/xoman9/aaudioswitch/{MixRules,OutputMode}.java tests/{MixRulesTest,OutputModeTest}.java
+          javac -d /tmp/aa-tests app/src/main/java/com/xoman9/aaudioswitch/{MixRules,OutputMode,KaraokeFocus}.java tests/{MixRulesTest,OutputModeTest,KaraokeFocusTest}.java
           java -cp /tmp/aa-tests com.xoman9.aaudioswitch.MixRulesTest
           java -cp /tmp/aa-tests com.xoman9.aaudioswitch.OutputModeTest
+          java -cp /tmp/aa-tests com.xoman9.aaudioswitch.KaraokeFocusTest
       - name: Build Gradle release
         run: bash gradlew --no-daemon :app:assembleRelease
       - name: Verify separately signed release APK
         run: |
-          APK=release/AA_Audio_Switch_v1.1.0.apk
+          APK=release/AA_Audio_Switch_v1.2.0.apk
           cd release
-          sha256sum -c SHA256SUMS
+          sha256sum -c SHA256SUMS_v1.2.0
           cd ..
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs "$APK" | tee /tmp/signer.txt
           grep -F '1287a4e10ac6648456d53a150c28aaca6e8f895f2b29dcfa02032005e0a9f499' /tmp/signer.txt
-          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" | grep "name='com.xoman9.aaudioswitch' versionCode='2' versionName='1.1.0'"
-      - name: Publish v1.1.0 (do not overwrite)
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" | grep "name='com.xoman9.aaudioswitch' versionCode='3' versionName='1.2.0'"
+      - name: Publish v1.2.0 (do not overwrite)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v1.1.0 >/dev/null 2>&1; then
+          if gh release view v1.2.0 >/dev/null 2>&1; then
             echo "Release already exists; leaving unchanged."
             exit 0
           fi
-          gh release create v1.1.0 release/AA_Audio_Switch_v1.1.0.apk release/SHA256SUMS --target "${GITHUB_SHA}" --title "AA Audio Switch v1.1.0" --notes-file release/RELEASE_NOTES.md
+          gh release create v1.2.0 release/AA_Audio_Switch_v1.2.0.apk release/SHA256SUMS_v1.2.0 --target "${GITHUB_SHA}" --prerelease --latest=false --title "AA Audio Switch v1.2.0 (Karaoke experimental)" --notes-file release/RELEASE_NOTES_v1.2.0.md
+

@@ -11,6 +11,7 @@ import android.os.Build;
 import android.os.Process;
 import android.util.Log;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.WeakHashMap;
@@ -28,6 +29,7 @@ public final class AAHook implements IXposedHookLoadPackage {
     private static final String EXTRA = "com.xoman9.aaudioswitch.change";
     // Weak keys: do not keep a session alive after Gearhead discards it.
     private final WeakHashMap<Object, Change> previous = new WeakHashMap<>();
+    private volatile WeakReference<Object> karaokePolicy = new WeakReference<>(null);
 
     private static void log(String s) {
         Log.i(TAG, s);
@@ -51,13 +53,16 @@ public final class AAHook implements IXposedHookLoadPackage {
                             || ((Integer) param.getResult()) != 0) {
                         c.undo();
                         synchronized (previous) { previous.remove(param.args[0]); }
+                        if (karaokePolicy.get() == param.args[0]) karaokePolicy = new WeakReference<>(null);
                         log("REGISTER_FAILED restored local criteria");
                     } else {
+                        if (c.karaoke) { karaokePolicy = new WeakReference<>(param.args[0]); log("KARAOKE_GATE_ACTIVE"); }
                         log("REGISTER_OK MEDIA/GAME UID gate=" + Process.myUid());
                     }
                 }
             });
             log("HOOK_READY process=" + p.processName);
+            installKaraokeHooks(p.classLoader);
         } catch (Throwable e) { log("FAIL_OPEN hook unavailable: " + e); }
     }
 
@@ -74,6 +79,7 @@ public final class AAHook implements IXposedHookLoadPackage {
         }
         // A repeated registration of the same object must not retain a stale gate.
         synchronized (previous) {
+            if (karaokePolicy.get() == policy) karaokePolicy = new WeakReference<>(null);
             Change old = previous.remove(policy);
             if (old != null) old.undo();
         }
@@ -142,7 +148,7 @@ public final class AAHook implements IXposedHookLoadPackage {
                 || (Integer) XposedHelpers.callMethod(gate.get(0), "getIntProp") != Process.myUid()) {
             log("SKIP invalid UID criterion"); return;
         }
-        Change change = new Change(media, gate.get(0));
+        Change change = new Change(media, gate.get(0), OutputMode.KARAOKE.equals(mode));
         // Store rollback information before mutation; never modify another mix.
         param.setObjectExtra(EXTRA, change);
         synchronized (previous) { previous.put(policy, change); }
@@ -157,11 +163,80 @@ public final class AAHook implements IXposedHookLoadPackage {
         }
     }
 
+    /** The APK's two AFM variants contain the same semantic boolean filter.
+     *  Filter only an otherwise accepted, external long-duration media event.
+     *  Do not alter the wire request or manufacture a focus response. */
+    private void installKaraokeHooks(ClassLoader loader) {
+        try {
+            Class<?> info = XposedHelpers.findClass("com.google.android.gms.car.AudioFocusInfo", loader);
+            for (String[] spec : new String[][]{{"izc", "e"}, {"roj", "g"}}) {
+                try {
+                    XposedHelpers.findAndHookMethod(XposedHelpers.findClass(spec[0], loader),
+                            spec[1], info, new XC_MethodHook() {
+                        @Override protected void afterHookedMethod(MethodHookParam param) {
+                            try {
+                                if (karaokePolicy.get() == null || param.hasThrowable()
+                                        || !Boolean.TRUE.equals(param.getResult())) return;
+                                Object event = param.args[0];
+                                if (event == null) return;
+                                AudioAttributes attr = (AudioAttributes) XposedHelpers.getObjectField(event, "a");
+                                if (attr == null) return;
+                                int uid = XposedHelpers.getIntField(event, "b");
+                                int gain = XposedHelpers.getIntField(event, "e");
+                                if (!KaraokeFocus.shouldFilter(uid, Process.myUid(), attr.getUsage(),
+                                        attr.getContentType(), gain)) return;
+                                Application app = AndroidAppHelper.currentApplication();
+                                if (app == null) return;
+                                AudioManager am = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
+                                if (am == null || am.getMode() != AudioManager.MODE_NORMAL) return;
+                                boolean a2dp = false;
+                                for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+                                    if (d.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) a2dp = true;
+                                }
+                                if (!a2dp) return;
+                                param.setResult(false);
+                                log("KARAOKE_FILTER external media focus uid=" + uid + " usage=" + attr.getUsage());
+                            } catch (Throwable e) { log("KARAOKE_FAIL_OPEN " + e); }
+                        }
+                    });
+                    log("KARAOKE_FOCUS_HOOK_READY " + spec[0] + "." + spec[1]);
+                } catch (Throwable e) { log("KARAOKE_HOOK_MISSING " + spec[0] + ": " + e); }
+            }
+            // Clear our session marker on policy removal. Existing v1.1.0
+            // criteria restoration remains handled at the next registration.
+            for (String method : new String[]{"unregisterAudioPolicy", "unregisterAudioPolicyAsync",
+                    "unregisterAudioPolicyAsyncStatic"}) {
+                XposedBridge.hookAllMethods(AudioManager.class, method, new XC_MethodHook() {
+                    @Override protected void afterHookedMethod(MethodHookParam p) {
+                        if (!p.hasThrowable() && p.args.length > 0 && karaokePolicy.get() == p.args[0])
+                            karaokePolicy = new WeakReference<>(null);
+                    }
+                });
+            }
+            // Log only real outbound focus request type; never intercept wire messages.
+            Class<?> focus = XposedHelpers.findClass("xou", loader);
+            for (String[] spec : new String[][]{{"ixf", "l"}, {"qzj", "h"}}) {
+                try {
+                    XposedHelpers.findAndHookMethod(XposedHelpers.findClass(spec[0], loader),
+                            spec[1], focus, int.class, new XC_MethodHook() {
+                        @Override protected void beforeHookedMethod(MethodHookParam p) {
+                            if (karaokePolicy.get() != null) {
+                                Object v = p.args[0];
+                                log("KARAOKE_HU_REQUEST " + (v instanceof Enum ? ((Enum<?>)v).name() : "unknown"));
+                            }
+                        }
+                    });
+                } catch (Throwable e) { log("KARAOKE_TRACE_UNAVAILABLE " + spec[0]); }
+            }
+        } catch (Throwable e) { log("KARAOKE_SETUP_FAIL_OPEN " + e); }
+    }
+
     private static final class Change {
         final List<Object> criteria;
         final Object criterion;
-        Change(List<Object> criteria, Object criterion) {
-            this.criteria = criteria; this.criterion = criterion;
+        final boolean karaoke;
+        Change(List<Object> criteria, Object criterion, boolean karaoke) {
+            this.criteria = criteria; this.criterion = criterion; this.karaoke = karaoke;
         }
         void undo() {
             // Match by identity so an unrelated equal rule is never removed.

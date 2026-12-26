@@ -1,6 +1,7 @@
-AA Audio Switch v1.1.0 - direct SDK build
+AA Audio Switch v1.2.0 - direct SDK build
 MixRules: 9 PASS
 OutputMode: 12 PASS
+KaraokeFocus: 14 PASS
 Verifies
 Verified using v1 scheme (JAR signing): false
 Verified using v2 scheme (APK Signature Scheme v2): false

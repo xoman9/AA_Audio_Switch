@@ -22,13 +22,14 @@ public final class MainActivity extends Activity {
     private RadioGroup group;
     private TextView status;
     private Button save;
-    private final int[] ids = new int[4];
-    private final String[] titles = {"Android Auto 車機", "手機藍牙 A2DP", "手機喇叭", "自動切換"};
+    private final int[] ids = new int[5];
+    private final String[] titles = {"Android Auto 車機", "手機藍牙 A2DP", "手機喇叭", "自動切換", "K 歌模式（藍牙＋FM）"};
     private final String[] detail = {
         "不修改媒體規則，恢復 Android Auto 原生路由。",
         "A2DP 已連線時釋放第三方媒體；未連線則維持車機。",
         "先斷開藍牙及其他外接音訊裝置，再依 Android 預設路由播放。",
-        "連線時若有 A2DP 優先手機藍牙，否則維持車機。"
+        "連線時若有 A2DP 優先手機藍牙，否則維持車機。",
+        "實驗功能：藍牙伴奏傳到 FM 話筒，嘗試阻止 AA 取得車機媒體焦點。"
     };
     private int dp(int n) { return (int)(n*getResources().getDisplayMetrics().density+.5f); }
     private TextView text(LinearLayout root, String s, int sp, boolean bold, int color) {
@@ -51,14 +52,14 @@ public final class MainActivity extends Activity {
         root.setPadding(dp(22),dp(28),dp(22),dp(28));
         scroll.addView(root,new ViewGroup.LayoutParams(-1,-2)); setContentView(scroll);
         text(root,"AA Audio Switch",30,true,INK);
-        text(root,"v1.1.0 · 媒體音訊輸出",15,false,MUTED);
+        text(root,"v1.2.0 · 媒體音訊輸出",15,false,MUTED);
         space(root,24);
         text(root,"選擇輸出模式",20,true,INK);
         space(root,10);
         group=new RadioGroup(this); group.setOrientation(LinearLayout.VERTICAL);
         group.setBackground(bg(Color.WHITE,Color.rgb(218,225,233),12));
         group.setPadding(dp(12),dp(7),dp(12),dp(7));
-        for(int i=0;i<4;i++){
+        for(int i=0;i<5;i++){
             RadioButton rb=new RadioButton(this); ids[i]=View.generateViewId();rb.setId(ids[i]);
             android.text.SpannableString copy=new android.text.SpannableString(titles[i]+"\n"+detail[i]);
             copy.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),0,titles[i].length(),0);
@@ -79,7 +80,7 @@ public final class MainActivity extends Activity {
         text(root,"生效方式",18,true,INK);
         text(root,"儲存後，拔除 USB 再重新連接 Android Auto。若政策未重新建立，停車後強制停止 Android Auto 再連線。不需重新啟動手機或切換 LSPosed 模組。",14,false,MUTED);
         space(root,12);
-        text(root,"此版本只在 AA 政策註冊時讀取設定，不是即時切換。手機喇叭及藍牙仍由系統選擇實際裝置。畫面不代表當前音訊出口。",14,false,MUTED);
+        text(root,"此版本只在 AA 政策註冊時讀取設定，不是即時切換。K 歌模式為實驗功能，若 FM 仍被靜音請改回手機藍牙模式。手機喇叭及藍牙仍由系統選擇實際裝置。畫面不代表當前音訊出口。",14,false,MUTED);
         space(root,12);
         text(root,"LSPosed 僅勾選 Android Auto。若音訊異常，選車機模式後重新連線，或停用模組並重新開機。請停車測試。",14,false,MUTED);
         try {
@@ -91,7 +92,7 @@ public final class MainActivity extends Activity {
                 mode=OutputMode.BLUETOOTH;
                 if(!prefs.edit().putString(OutputMode.KEY,mode).commit()) throw new IllegalStateException("write failed");
             }
-            for(int i=0;i<4;i++)if(OutputMode.MODES[i].equals(mode))group.check(ids[i]);
+            for(int i=0;i<5;i++)if(OutputMode.MODES[i].equals(mode))group.check(ids[i]);
             status.setText("已儲存："+label(mode)+"。重新連接 AA 後生效。");
         } catch(Throwable e){
             prefs=null;save.setEnabled(false);group.check(ids[0]);
@@ -112,5 +113,5 @@ public final class MainActivity extends Activity {
             }catch(Throwable e){status.setText("儲存失敗，請確認 LSPosed 設定共享。");}
         }});
     }
-    private String label(String mode){for(int i=0;i<4;i++)if(OutputMode.MODES[i].equals(mode))return titles[i];return "車機";}
+    private String label(String mode){for(int i=0;i<5;i++)if(OutputMode.MODES[i].equals(mode))return titles[i];return "車機";}
 }
