@@ -52,7 +52,7 @@ public final class MainActivity extends Activity {
         root.setPadding(dp(22),dp(28),dp(22),dp(28));
         scroll.addView(root,new ViewGroup.LayoutParams(-1,-2)); setContentView(scroll);
         text(root,"AA Audio Switch",30,true,INK);
-        text(root,"v1.2.0 · 媒體音訊輸出",15,false,MUTED);
+        text(root,"v1.2.1 · 媒體音訊輸出",15,false,MUTED);
         space(root,24);
         text(root,"選擇輸出模式",20,true,INK);
         space(root,10);
