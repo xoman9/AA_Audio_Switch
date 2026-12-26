@@ -29,8 +29,20 @@ jobs:
           java -cp /tmp/aa-tests com.xoman9.aaudioswitch.MixRulesTest
           java -cp /tmp/aa-tests com.xoman9.aaudioswitch.OutputModeTest
           java -cp /tmp/aa-tests com.xoman9.aaudioswitch.KaraokeFocusTest
-      - name: Build Gradle release
-        run: bash gradlew --no-daemon :app:assembleRelease
+      - name: Build Android SDK release (no Maven dependencies)
+        run: |
+          set -euo pipefail
+          SDK="$ANDROID_HOME/platforms/android-34/android.jar"
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          mkdir -p /tmp/aa-build/{classes,dex}
+          javac -source 8 -target 8 -encoding UTF-8 -bootclasspath "$SDK" -classpath app/libs/xposed-api-82.jar -d /tmp/aa-build/classes $(find app/src/main/java -name '*.java')
+          "$BT/d8" --min-api 34 --lib "$SDK" --classpath app/libs/xposed-api-82.jar --output /tmp/aa-build/dex $(find /tmp/aa-build/classes -name '*.class')
+          "$BT/aapt2" compile --dir app/src/main/res -o /tmp/aa-build/res.zip
+          sed '1s/>/ package="com.xoman9.aaudioswitch">/' app/src/main/AndroidManifest.xml > /tmp/aa-build/AndroidManifest.xml
+          "$BT/aapt2" link -I "$SDK" --manifest /tmp/aa-build/AndroidManifest.xml -A app/src/main/assets --min-sdk-version 34 --target-sdk-version 34 --version-code 3 --version-name 1.2.0 -o /tmp/aa-build/unsigned.apk /tmp/aa-build/res.zip
+          (cd /tmp/aa-build/dex; zip -q /tmp/aa-build/unsigned.apk classes.dex)
+          "$BT/zipalign" -f 4 /tmp/aa-build/unsigned.apk /tmp/aa-build/aligned.apk
+          "$BT/aapt" dump badging /tmp/aa-build/aligned.apk | grep "name='com.xoman9.aaudioswitch' versionCode='3' versionName='1.2.0'"
       - name: Verify separately signed release APK
         run: |
           APK=release/AA_Audio_Switch_v1.2.0.apk
